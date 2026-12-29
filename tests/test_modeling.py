@@ -1,25 +1,34 @@
+import numpy as np
 import pandas as pd
 import pytest
-from src.mall_segmentation import fit_segmentation, validate_data
+from src.mall_segmentation.analysis import FEATURES, cluster_customers, prepare_data, describe_segment
 
-def data():
-    return pd.DataFrame({
-        "Annual Income (k$)": [12, 15, 18, 70, 75, 80, 40, 45, 50],
-        "Spending Score (1-100)": [80, 75, 85, 20, 25, 15, 50, 55, 45],
-    })
+def sample():
+    rng = np.random.default_rng(42)
+    x = rng.normal([22, 20], [2, 3], (20, 2))
+    y = rng.normal([78, 80], [3, 2], (20, 2))
+    return pd.DataFrame(np.vstack([x, y]), columns=FEATURES)
 
-def test_model_produces_profiles():
-    result = fit_segmentation(data(), 3)
-    assert len(result["assignments"]) == 9
-    assert len(result["summary"]) == 3
-    assert -1 <= result["metrics"]["silhouette"] <= 1
+def test_cluster_outputs():
+    assigned, summary, centers, score, scaler, model = cluster_customers(sample(), 2)
+    assert len(assigned) == 40
+    assert assigned.Cluster.nunique() == 2
+    assert summary.customer_count.sum() == 40
+    assert centers.shape == (2, 2)
+    assert -1 <= score <= 1
 
-def test_validation_rejects_missing_feature():
-    with pytest.raises(ValueError, match="Missing required"):
-        validate_data(pd.DataFrame({"Age": [20, 30, 40]}))
+def test_missing_values_are_removed():
+    frame = sample()
+    frame.loc[0, FEATURES[0]] = np.nan
+    assert len(prepare_data(frame)) == 39
 
-def test_validation_rejects_missing_values():
-    frame = data()
-    frame.loc[0, "Annual Income (k$)"] = None
-    with pytest.raises(ValueError, match="non-missing"):
-        validate_data(frame)
+def test_bad_schema_and_cluster_count():
+    with pytest.raises(ValueError):
+        prepare_data(pd.DataFrame({"age": [20, 30, 40]}))
+    with pytest.raises(ValueError):
+        cluster_customers(sample(), 40)
+
+def test_profile_label():
+    assert "higher income" in describe_segment(
+        {"mean_income": 90, "mean_spending": 10}, 50, 50
+    )
